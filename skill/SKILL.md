@@ -59,7 +59,7 @@ by name, and a dependency that imports the layer has the macros too.
 | the scenario as a hosted UI test | `HostApp<Scenario>`, `uiTestLog()`, `CoreFlowUITesting` |
 | a read of the store is a query asked from the query service with the values it depends on: one shell runs it, content reads plain data | `@LazyQueries`, `LazyQuery`, `QueryView`; a scenario sets a member to `LazyQuery.result`. For a `@Query` in a view not yet converted, `@QueryResult` |
 | a value derived from inputs, kept across renders, not `@State(wrappedValue:)` in an `init` | `MemoView` with `dependencies:`; a changed dependency replaces the whole value, so state that is to survive a change of the input stays out of it; a value the build reads and `dependencies:` leaves out is not followed |
-| work an event starts is a task the node holds, not a `Task` nobody holds; it cancels on replacement and on node removal | `@UnstructuredTask`; each assignment logs under the property's name with the value `task`, and the block declares it; a child that starts the work is handed `$download`, and its write cancels and logs the same; inside the task, write state through a `$binding` taken into the capture list, not through `self` |
+| work an event starts is a task the node holds, not a `Task` nobody holds; it cancels on replacement and on node removal | `@UnstructuredTask`; each assignment logs under the property's name with the value `task`, and the test declares it; a child that starts the work is handed `$download`, and its write cancels and logs the same; inside the task, write state through a `$binding` taken into the capture list, not through `self` |
 | capabilities: hand a consumer only the operations it needs, as a tuple | `@Capability` over a type or an extension |
 | slices: a tuple of the fields a node reads, from one or more sources | `#pick(from:)` |
 | the memberwise `init` a data package needs public, and construction inputs as a tuple | `@Flowable` generates `init`, `InFlow`, `makeFlow(_:)` |
@@ -108,7 +108,7 @@ ones are out of the init and keep their defaults.
 - What the core owns is what its evidence declares. Every private
   `@State` logs, so a draft no criterion names, the text a field is
   still editing, lives below the core in a furniture view, a form or a
-  row that is no node on the map, and hands the value back through a
+  row that is no node, and hands the value back through a
   plain closure. The rules do not move down with it. A form's node owns
   one `String` per field and one `String?` error per field as
   `@State`, loose, not a model and not an errors struct, and
@@ -246,7 +246,7 @@ description. The names are the contract. A value is asserted as the
 test's author sees fit. A scenario sets loggers for the node's own
 boundaries. A child under it is the child's host, not its `Core`, so
 its own state stays silent; it shares the environment, so a contract
-both name logs the child's calls too; the block drives the node, no
+both name logs the child's calls too; the test drives the node, no
 deeper.
 A child that reads the store has the member it asks set to a fixed result.
 
@@ -269,7 +269,7 @@ struct AddressScreenScenario: View {
 The call logs under the property's name, `save`, with the description
 of its argument, and the test asserts that description, or the part of
 it the criterion names. No scenario formats a payload so that the log
-reads like the evidence block. This is what a scenario does not hold:
+reads as the criterion spells it. This is what a scenario does not hold:
 
 ```swift
 .environment(\.addressService, AddressService(save: { address in
@@ -279,7 +279,7 @@ reads like the evidence block. This is what a scenario does not hold:
 ```
 
 A subscription is stubbed the same way. Its `@TestAction` default
-returns a stream that yields the events the block gives and then
+returns a stream that yields the events the criterion gives and then
 finishes, so the call logs once and each event arrives as the system's
 stimulus.
 
@@ -308,9 +308,8 @@ the log as one accessibility element.
 
 ## UI test
 
-One `@MainActor` test class per node, one test method per evidence
-block, the log a hypermodular map declares for one acceptance
-criterion. A criterion that names an effect, "persists the star", is
+One `@MainActor` test class per node, one test method per acceptance
+criterion, asserting the log declared for it before the node's code. A criterion that names an effect, "persists the star", is
 proven by the request leaving the node with the right payload; what
 the contract does with it is its own boundary's test. `XCUIApplication.launch(TestScenario.library)` starts the host
 on the case and returns the app. Drive with `tapOrClick()` and
@@ -331,8 +330,8 @@ read, the flag here. A model logs as its type name, so its entry is
 asserted by its name alone.
 `waitUntil` takes any key path of the element whose value is
 `Equatable`, so a test can wait on `\.label`, on `\.value`, or on a
-count. A block that ends in a silence has nothing more to wait for.
-The test waits for the names the block does expect and then compares
+count. A log that ends in a silence has nothing more to wait for.
+The test waits for the names the criterion does expect and then compares
 the whole log, so an entry that should not be there fails it. Where
 the criterion names no order, both sides are sorted by name and then
 by value before they are compared.
@@ -341,7 +340,7 @@ synthesized drag can be dropped on a CI runner; Mac Catalyst frees a
 removed view on the next event; a tap right after a fresh build may not
 register once, the one known flake, so a failure that repeats on a
 rerun is the real one; on macOS the log element's `label`, the
-names array, is cut at 512 characters, so a block's log stays under
+names array, is cut at 512 characters, so a test's log stays under
 about sixty entries.
 
 ## Do not
@@ -368,5 +367,5 @@ more practical thing to do.
   seam, known issues in hosted UI tests.
 - `CoreFlowHosted/`, the package's own hosted suite, the layout to copy.
 - [sisoje/hypermodular](https://github.com/sisoje/hypermodular),
-  `data-coupling/SKILL.md` for the doctrine and `hypermodular/SKILL.md`
-  for the maps whose evidence blocks these tests assert.
+  `data-coupling/SKILL.md` for the doctrine, where a node's log is
+  declared before its code and these tests assert it.

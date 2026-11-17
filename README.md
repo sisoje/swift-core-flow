@@ -1010,7 +1010,7 @@ package, all bite any XCUITest suite:
   `accessibilityValue`; measured on macOS 14, the label came back at exactly
   512 characters mid-array while the value arrived whole at over 2000, so
   `logNames` cannot decode a log past roughly sixty entries and `JsonUtils`
-  traps on it. A form typed letter by letter gets there. Keep a block's log
+  traps on it. A form typed letter by letter gets there. Keep a test's log
   short, or drop no-change writes at the interception; the transport is
   unchanged for now.
 
