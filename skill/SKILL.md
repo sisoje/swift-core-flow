@@ -252,16 +252,18 @@ A child that reads the store has the member it asks set to a fixed result.
 
 A closure of a contract is a `@TestAction` too. That is what the
 wrapper was made for, so that no scenario writes a logger by hand. The
-scenario declares it with the stub's answer as its default and hands
-it to the contract.
+scenario declares it and hands it to the contract. A closure that
+does something returns nothing, so its default does nothing. What the
+screen shows after the save, the file's path, is a fact of the
+contract, set beside the closure.
 
 ```swift
 struct AddressScreenScenario: View {
-    @TestAction private var save: (Address) throws -> String = { _ in "/tmp/address.json" }
+    @TestAction private var save: (Address) throws -> Void = { _ in }
 
     var body: some View {
         AddressScreen.Core()
-            .environment(\.addressService, AddressService(save: save))
+            .environment(\.addressService, AddressService(path: "/tmp/address.json", save: save))
     }
 }
 ```
@@ -274,7 +276,6 @@ reads as the criterion spells it. This is what a scenario does not hold:
 ```swift
 .environment(\.addressService, AddressService(save: { address in
     log("save", "\(address.street), \(address.city), \(address.postalCode), \(address.country)")
-    return "/tmp/address.json"
 }))
 ```
 
