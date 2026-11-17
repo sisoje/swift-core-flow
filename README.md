@@ -154,7 +154,7 @@ observable boundary.
 
 ```swift
 // Package.swift
-.package(url: "https://github.com/sisoje/swift-core-flow.git", from: "1.4.2"),
+.package(url: "https://github.com/sisoje/swift-core-flow.git", from: "1.4.3"),
 
 // target dependency
 .product(name: "CoreFlow", package: "swift-core-flow"),

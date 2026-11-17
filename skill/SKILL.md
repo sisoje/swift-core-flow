@@ -27,7 +27,7 @@ API. This file is the order of work and what the README does not say.
 
 ```swift
 // swift-tools-version: 6.4
-.package(url: "https://github.com/sisoje/swift-core-flow.git", from: "1.4.2"),
+.package(url: "https://github.com/sisoje/swift-core-flow.git", from: "1.4.3"),
 .product(name: "CoreFlow", package: "swift-core-flow"),            // the app and the test host
 .product(name: "CoreFlowUITestHost", package: "swift-core-flow"),  // the test host only
 .product(name: "CoreFlowUITesting", package: "swift-core-flow"),   // the UI-test bundle only
@@ -326,8 +326,9 @@ XCTAssertEqual(log.logValues.first, "true")
 ```
 
 The names whole and in order. A value is asserted where it can be
-read, the flag here. A model logs as its type name, so its entry is
-asserted by its name alone.
+read, the flag here. A model logs as its type name with its module
+before it, `DataCoupling.Book`, so its entry is asserted by its name
+alone.
 `waitUntil` takes any key path of the element whose value is
 `Equatable`, so a test can wait on `\.label`, on `\.value`, or on a
 count. A log that ends in a silence has nothing more to wait for.
