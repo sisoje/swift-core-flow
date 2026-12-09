@@ -39,10 +39,10 @@ name in `.product(name:package:)` is the directory's, `CoreFlow`, not
 the package that does, the test host
 links the same and `CoreFlowUITestHost`, the UI-test bundle links
 `CoreFlowUITesting`. `SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor` goes on
-the app and the test host and not on the UI-test bundle; in a package the
-same is `swiftSettings: [.defaultIsolation(MainActor.self)]` on the
-library as well, or a contract's async closure trips a sending error
-at the call. The first build compiles
+the app and the test host and not on the UI-test bundle. A package
+sets no default isolation. A view is on the main actor by its
+protocol, and a contract, a scenario, and a query service compile in
+a package as they stand. The first build compiles
 swift-syntax and takes minutes once.
 
 Inside the hypermodular layout one package lists the library, the
@@ -59,7 +59,7 @@ by name, and a dependency that imports the layer has the macros too.
 | the scenario as a hosted UI test | `HostApp<Scenario>`, `uiTestLog()`, `CoreFlowUITesting` |
 | a read of the store is a query asked from the query service with the values it depends on: one shell runs it, content reads plain data | `@LazyQueries`, `LazyQuery`, `QueryView`; a scenario sets a member to `LazyQuery.result`. For a `@Query` in a view not yet converted, `@QueryResult` |
 | a value derived from inputs, kept across renders, not `@State(wrappedValue:)` in an `init` | `MemoView` with `dependencies:`; a changed dependency replaces the whole value, so state that is to survive a change of the input stays out of it; a value the build reads and `dependencies:` leaves out is not followed |
-| work an event starts is a task the node holds, not a `Task` nobody holds; it cancels on replacement and on node removal | `@UnstructuredTask`; each assignment logs under the property's name with the value `task`, and the test declares it; a child that starts the work is handed `$download`, and its write cancels and logs the same; inside the task, write state through a `$binding` taken into the capture list, not through `self` |
+| work an event starts is a task the node holds, not a `Task` nobody holds; it cancels on replacement and on node removal | `@UnstructuredTask`; each assignment logs under the property's name, with the value `task`, or `nil` where the slot is cleared, and the test declares it; a child that starts the work is handed `$download`, and its write cancels and logs the same; inside the task, write state through a `$binding` taken into the capture list, not through `self` |
 | capabilities: hand a consumer only the operations it needs, as a tuple | `@Capability` over a type or an extension |
 | slices: a tuple of the fields a node reads, from one or more sources | `#pick(from:)` |
 | the memberwise `init` a data package needs public, and construction inputs as a tuple | `@Flowable` generates `init`, `InFlow`, `makeFlow(_:)` |
@@ -292,16 +292,18 @@ boundary, and then not on a boundary a wrapper already logs.
 
 ## Host
 
-`TestScenario` is a `nonisolated enum TestScenario: Codable` with one
-case per scenario; `nonisolated` because a UI-test bundle has no
-main-actor default and has to decode it. In an Xcode project it lives in
+`TestScenario` is an `enum TestScenario: Codable` with one case per
+scenario. In an Xcode project it lives in
 a `Shared/` folder compiled into both the host and the bundle, or in
 the host target alone when there is no bundle, and the host target
 adds `TestScenario+View.swift`, an `extension TestScenario: View` with
-the switch. In a package, `Core` and the scenarios are
+the switch. There it is declared `nonisolated`, since the host has the
+main-actor default and the UI-test bundle, which has none, has to
+decode it. In a package, `Core` and the scenarios are
 internal to the library, so the enum and its `View` conformance live
 public in the library beside the scenarios, and the host target only
-imports it. A UI-test bundle beside such a package links the same
+imports it. A package sets no default isolation, so the enum takes no
+such word there. A UI-test bundle beside such a package links the same
 library, next to `CoreFlowUITesting`, to name the cases it launches. Either way the host's whole `main.swift` is
 `HostApp<TestScenario>.main()`.
 The host renders the launched case under `uiTestLog()`, which exposes
@@ -334,7 +336,14 @@ alone.
 `Equatable`, so a test can wait on `\.label`, on `\.value`, or on a
 count. A log that ends in a silence has nothing more to wait for.
 The test waits for the names the criterion does expect and then compares
-the whole log, so an entry that should not be there fails it. Where
+the whole log, so an entry that should not be there fails it, when it
+is in the log by then. `waitUntil` returns at the first match, and an
+entry that arrives later is not seen. On iOS the runtime writes a
+sheet's binding again about half a second after a dismissal, when the
+sheet has gone. Where an entry can come that late, the test waits
+once more, `XCTAssertFalse(log.waitUntil(\.logNames.count, equals:
+names.count + 1, timeout: 1))`, which fails when one more entry
+arrives within the second. Where
 the criterion names no order, both sides are sorted by name and then
 by value before they are compared.
 Nothing is read off the screen after the log. The README's known issues hold: tap or click, not both; a
