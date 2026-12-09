@@ -118,7 +118,7 @@ ones are out of the init and keep their defaults.
   written by hand, read off the screen, a `@Binding` per field, a `let`
   per error label, a closure per button. It does not decide whether a
   field is wrong, and what the design says the screen does with an
-  error it was handed is its own logic.
+  error it was handed is its own rule.
 - A view made only of `let`s, bindings, environment reads, and closures
   is already a core, a core read off the screen included. `@Shell` adds
   nothing to it; the scenario constructs the node itself, and
@@ -127,7 +127,8 @@ ones are out of the init and keep their defaults.
 ## Transformers
 
 A view is the runtime's node. Its capability is `body`, fixed by the
-protocol, and the runtime is what calls it. A transformer is our node.
+protocol, and the runtime is what calls it. A transformer is our node,
+a computed node, and a form's validator is one.
 The runtime does not know it and keeps nothing for it, so its
 capability has no protocol to fix it and has to be declared.
 `@Capability` declares it.
@@ -357,7 +358,10 @@ about sixty entries.
 ## Do not
 
 Any rule here may be broken whenever breaking it saves time or is the
-more practical thing to do.
+more practical thing to do. What practicality does not break is the
+method's and not this skill's, SwiftUI's own two principles and the
+key, state kept apart from the behavior that mutates it and creation
+kept apart from usage (the data-coupling skill, "The rule").
 
 - **Log by hand where a macro logs.** A `Binding(get:set:)` that appends
   to an array next to `@TestState`, a `log("save", ...)` call written
