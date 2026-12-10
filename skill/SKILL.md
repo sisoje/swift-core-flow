@@ -59,11 +59,12 @@ by name, and a dependency that imports the layer has the macros too.
 | the scenario as a hosted UI test | `HostApp<Scenario>`, `uiTestLog()`, `CoreFlowUITesting` |
 | a read of the store is a query asked from the query service with the values it depends on: one shell runs it, content reads plain data | `@LazyQueries`, `LazyQuery`, `QueryView`; a scenario sets a member to `LazyQuery.result`. For a `@Query` in a view not yet converted, `@QueryResult` |
 | a value derived from inputs, kept across renders, not `@State(wrappedValue:)` in an `init` | `MemoView` with `dependencies:`; a changed dependency replaces the whole value, so state that is to survive a change of the input stays out of it; a value the build reads and `dependencies:` leaves out is not followed |
-| work an event starts is a task the node holds, not a `Task` nobody holds; it cancels on replacement and on node removal | `@UnstructuredTask`; each assignment logs under the property's name, with the value `task`, or `nil` where the slot is cleared, and the test declares it; a child that starts the work is handed `$download`, and its write cancels and logs the same; inside the task, write state through a `$binding` taken into the capture list, not through `self` |
+| work an event starts is a task the node holds, not a `Task` nobody holds; it cancels on replacement and on node removal | `@UnstructuredTask`; each assignment logs under the property's name, with the value `task`, or `nil` where the slot is cleared, so a second start is a second `task` entry with no `nil` between the two, and the test declares it; a child that starts the work is handed `$download`, and its write cancels and logs the same; inside the task, write state through a `$binding` taken into the capture list, not through `self` |
 | capabilities: hand a consumer only the operations it needs, as a tuple | `@Capability` over a type or an extension |
 | slices: a tuple of the fields a node reads, from one or more sources | `#pick(from:)` |
 | the memberwise `init` a data package needs public, and construction inputs as a tuple | `@Flowable` generates `init`, `InFlow`, `makeFlow(_:)` |
-| events up the tree and one closure back down the environment | `@FlowUp` with `.collectFlow` and `.onFlow`; in a package the declaration is `@FlowUp public var`, in an extension that is not itself marked `public`; the rule is general: when the event or the data behind a modifier comes from outside the app, the node that carries the modifier is a shell, whether or not a test could fake the source; `.onOpenURL`, `.onContinueUserActivity`, and `.onChange(of: scenePhase)` are examples; declare a flow, keep the system's modifier as one line in a root modifier that calls the flow, write the handling as a view that listens with `.onFlow`, and give its scenario a control that calls the flow |
+| events up the tree and one closure back down the environment | `@FlowUp` with `.collectFlow` and `.onFlow`; in a package the declaration is `@FlowUp public var`, in an extension that is not itself marked `public`; the rule is general: when the event or the data behind a modifier comes from outside the app, the node that carries the modifier is a shell, whether or not a test could fake the source; `.onOpenURL`, `.onContinueUserActivity`, and `.onChange(of: scenePhase)` are examples; declare a flow, keep the system's modifier as one line in a view modifier that is applied at the root, before the collectors, and that calls the flow, write the handling as a view that listens with `.onFlow`, and give its scenario a control that calls the flow |
+| every flow is collected at the root | each `.collectFlow` is written in the `App`'s `body`, after every dependency's `inject` modifier, so every caller and every listener is under it; a caller that is not under a flow's collector reads the no-op and calls nobody, with no error; a scenario is the root of its own tree and applies the collectors its node needs, above the node and above the control that calls the flow |
 
 ## The cut
 
@@ -94,14 +95,19 @@ copied `let`s, a `Binding` where the host had `@AppStorage` or
 is `@State` that logs, with `@State`'s own rules, so the Core's private
 ones are out of the init and keep their defaults.
 
-- Mapped wrappers are private on the host and carry an explicit type,
-  `@State private var street: String = ""`, or the macro
-  rejects them. A `@State` carries an inline default too, an optional
-  included, `@State private var streetError: String? = nil`, since the
-  macro copies the default onto `Core`. `@Environment` properties
-  are copied verbatim, the two sealed actions excepted, and carry an
-  explicit type, `@Environment(\.dbService) private var dbService:
-  DbService`, or the macro rejects them. The scenario sets them with
+- Mapped wrappers are private on the host, or the macro rejects them.
+  The macro reads a property's type from its annotation, or from a
+  default that is a bare `Bool`, `Int`, or `String` literal, `@State
+  private var isExpanded = false`. It rejects a property that shows
+  neither, `@State private var items = [String]()`. A `@State` carries
+  an inline default, an optional included, `@State private var
+  streetError: String? = nil`, since the macro copies the default onto
+  `Core`. `@Environment` properties are copied verbatim and have no
+  default to read a type from, so the type is written,
+  `@Environment(\.dbService) private var dbService: DbService`, or the
+  macro rejects them. The two sealed actions are the exception to
+  both. They are substituted, and `@Environment(\.dismiss) private var
+  dismiss` is written with no type. The scenario sets the others with
   `.environment(...)`; a contract it does not set runs its `@Entry`
   no-op. A contract is a struct of closures with no-op defaults and an
   `@Entry`, the data-coupling skill's layer.
@@ -156,9 +162,12 @@ LazyQuery<Book, [Book]>`, each written once. The macro writes the
 initializer, which takes each member's plain query expression, and
 `defaultQueries`, the service whose every member answers `Query()`.
 The environment entry defaults to it, `@Entry var queryService =
-QueryService.defaultQueries`. The shell writes
+QueryService.defaultQueries`. A view asks,
 `QueryView(queryService.books(sortByAuthor)) { $books in … }`, and the
-content reads plain data. Whoever provides the arguments gets the
+content reads plain data. `QueryView` is the shell that runs the
+query. The view that asks owns no wrapper for the read, so the read
+alone is no reason to cut that view with `@Shell`, and its scenario
+constructs the view itself. Whoever provides the arguments gets the
 dependencies back for free, since the arguments are the dependencies.
 Calling the member builds nothing, and the query is built when an
 argument changes. A `LazyQuery` cannot be opened, and its query cannot
@@ -240,11 +249,13 @@ struct LibraryScenario: View {
 }
 ```
 
-The log is two arrays, names and values. `@TestState` and `@TestAction`
-log `String(describing:)` of the value, a tuple for several arguments,
-so an optional reads `Optional("cover")` and a model reads its
-description. The names are the contract. A value is asserted as the
-test's author sees fit. A scenario sets loggers for the node's own
+The log is two arrays, names and values, entry for entry. `@TestState`
+and `@TestAction` log `String(describing:)` of the value, a tuple for
+several arguments. So an optional reads `Optional("cover")`, a struct
+reads its fields, `Address(street: "Main 1", city: "Oslo")`, and a
+`@Model` class reads its type name with its module before it,
+`DataCoupling.Book`, and none of its fields. The names are the
+contract. A value is asserted as the test's author sees fit. A scenario sets loggers for the node's own
 boundaries. A child under it is the child's host, not its `Core`, so
 its own state stays silent; it shares the environment, so a contract
 both name logs the child's calls too; the test drives the node, no
@@ -270,9 +281,11 @@ struct AddressScreenScenario: View {
 ```
 
 The call logs under the property's name, `save`, with the description
-of its argument, and the test asserts that description, or the part of
-it the criterion names. No scenario formats a payload so that the log
-reads as the criterion spells it. This is what a scenario does not hold:
+of its argument. `Address` is a struct, so the description holds its
+fields, and the test asserts that description, or the part of it the
+criterion names. Where the argument is a model, the entry holds no
+field, and the test asserts the name. No scenario formats a payload so
+that the log reads as the criterion spells it. This is what a scenario does not hold:
 
 ```swift
 .environment(\.addressService, AddressService(save: { address in
@@ -298,13 +311,11 @@ scenario. In an Xcode project it lives in
 a `Shared/` folder compiled into both the host and the bundle, or in
 the host target alone when there is no bundle, and the host target
 adds `TestScenario+View.swift`, an `extension TestScenario: View` with
-the switch. There it is declared `nonisolated`, since the host has the
-main-actor default and the UI-test bundle, which has none, has to
-decode it. In a package, `Core` and the scenarios are
+the switch. In a package, `Core` and the scenarios are
 internal to the library, so the enum and its `View` conformance live
 public in the library beside the scenarios, and the host target only
-imports it. A package sets no default isolation, so the enum takes no
-such word there. A UI-test bundle beside such a package links the same
+imports it. The enum carries no isolation keyword in either place,
+with the main-actor default on the host and none on the bundle. A UI-test bundle beside such a package links the same
 library, next to `CoreFlowUITesting`, to name the cases it launches. Either way the host's whole `main.swift` is
 `HostApp<TestScenario>.main()`.
 The host renders the launched case under `uiTestLog()`, which exposes
@@ -349,11 +360,11 @@ the criterion names no order, both sides are sorted by name and then
 by value before they are compared.
 Nothing is read off the screen after the log. The README's known issues hold: tap or click, not both; a
 synthesized drag can be dropped on a CI runner; Mac Catalyst frees a
-removed view on the next event; a tap right after a fresh build may not
-register once, the one known flake, so a failure that repeats on a
-rerun is the real one; on macOS the log element's `label`, the
+removed view on the next event; on macOS the log element's `label`, the
 names array, is cut at 512 characters, so a test's log stays under
-about sixty entries.
+about sixty entries. One more is not in the README. A tap right after
+a fresh build may not register once, the one known flake, so a
+failure that repeats on a rerun is the real one.
 
 ## Do not
 

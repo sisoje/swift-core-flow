@@ -35,7 +35,7 @@ import SwiftUI
 /// Unhosted, writes no-op like the live wrapper's, reads keep returning
 /// the reset value, and the setter's sink call reaches only `\.testLog`'s
 /// no-op default — production-safe, logging costs nothing until a sink is
-/// installed by a hosted `.testLog { }`.
+/// installed by a hosted `uiTestLog()`.
 @attached(accessor, names: named(get), named(set))
 @attached(peer, names: prefixed(`$`), prefixed(log_), suffixed(_storage))
 public macro TestFocusState() =

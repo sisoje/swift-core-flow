@@ -79,6 +79,18 @@ restating what Apple's docs already say. `skill/comprehension-prompt.md`
 is its cold-read test: hand it to a model that has not read the skill
 and fix every sentence it misreads.
 
+Two things the skill says of an adopter's project are measured outside
+the package's own suite (2026-12-10, Xcode 27.3, Swift 6.4.4).
+`TestScenario` carries no isolation keyword: a project whose host app
+has `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and whose UI-test bundle
+has none compiled a plain `enum TestScenario: Codable` from a `Shared/`
+folder into both, and its UI test passed in the iPhone 18 Pro simulator.
+`String(describing:)` gives a struct with its fields,
+`Address(street: "Main 1", city: "Oslo")`, a `@Model` instance as its
+module and type name alone, `DescribeProbe.Book`, and a tuple that holds
+one as `(DescribeProbe.Book, true)`, so a model's log entry has no field
+to assert.
+
 ### Package targets
 
 | Target | Kind | Contents |
@@ -2057,6 +2069,11 @@ sets its own caller again on every pass.
   2026-11-15). The README states the intent, nesting shadows and the
   nearest wins; nothing checks it and no test covers it, before the
   caller object or after, on purpose.
+- A flow is collected at the top of the app (owner, 2026-11-18,
+  hypermodular F119): every `.collectFlow` in the `App`'s `body`, after
+  the modifiers that set the dependencies, so each of them sits inside
+  every collector. The README's event-bus section and the skill's table
+  say so. A caller that is not under a flow's collector reads the no-op.
 - Non-`Void` returns are diagnosed (no single combined result); first
   thrown error aborts remaining listeners; `async` runs sequentially in
   registration order; sibling order is preference-traversal order,
