@@ -149,8 +149,10 @@ final class FlowUpExpansionTests: XCTestCase {
         )
     }
 
-    func testAttributedClosureTypeRidesVerbatim() {
-        // @MainActor rides the full type text into every generic position.
+    func testMainActorStaysOnTheCallerAndLeavesTheListenerType() {
+        // The closure the caller reads keeps @MainActor. The generic
+        // positions take the listener type, the declared type without it,
+        // so a listener is a plain closure with nothing to convert.
         assertMacroExpansion(
             """
             extension EnvironmentValues {
@@ -173,10 +175,10 @@ final class FlowUpExpansionTests: XCTestCase {
                 }
 
                 enum ping_Key: EnvironmentKey {
-                    static let defaultValue = _FlowUpCaller<@MainActor (Int) -> Void>()
+                    static let defaultValue = _FlowUpCaller<(Int) -> Void>()
                 }
 
-                fileprivate var ping_closures: _FlowUpCaller<@MainActor (Int) -> Void> {
+                fileprivate var ping_closures: _FlowUpCaller<(Int) -> Void> {
                     get {
                         self[ping_Key.self]
                     }
@@ -185,7 +187,100 @@ final class FlowUpExpansionTests: XCTestCase {
                     }
                 }
 
-                static var ping: _FlowUpID<ping_Key, @MainActor (Int) -> Void> {
+                static var ping: _FlowUpID<ping_Key, (Int) -> Void> {
+                    _FlowUpID(keyPath: \\.ping_closures)
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
+    func testSendableBesideMainActorLeavesTheListenerTypeToo() {
+        // A main-actor function type is Sendable already. Left on the
+        // listener type alone, @Sendable would refuse a listener that
+        // spells @MainActor.
+        assertMacroExpansion(
+            """
+            extension EnvironmentValues {
+                @FlowUp var save: @MainActor @Sendable (String) async throws -> Void
+            }
+            """,
+            expandedSource: """
+            extension EnvironmentValues {
+                var save: @MainActor @Sendable (String) async throws -> Void {
+                    get {
+                        let caller = self.save_closures
+                        return { a0 in
+                            for wrapper in caller.wrappers {
+                                for closure in wrapper.closures {
+                                    try await closure(a0)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                enum save_Key: EnvironmentKey {
+                    static let defaultValue = _FlowUpCaller<(String) async throws -> Void>()
+                }
+
+                fileprivate var save_closures: _FlowUpCaller<(String) async throws -> Void> {
+                    get {
+                        self[save_Key.self]
+                    }
+                    set {
+                        self[save_Key.self] = newValue
+                    }
+                }
+
+                static var save: _FlowUpID<save_Key, (String) async throws -> Void> {
+                    _FlowUpID(keyPath: \\.save_closures)
+                }
+            }
+            """,
+            macros: macros
+        )
+    }
+
+    func testAnAttributeWithoutMainActorRidesVerbatim() {
+        // Only @MainActor is dropped, and @Sendable only beside it. Any
+        // other attributed type rides whole into every generic position.
+        assertMacroExpansion(
+            """
+            extension EnvironmentValues {
+                @FlowUp var ping: @Sendable (Int) -> Void
+            }
+            """,
+            expandedSource: """
+            extension EnvironmentValues {
+                var ping: @Sendable (Int) -> Void {
+                    get {
+                        let caller = self.ping_closures
+                        return { a0 in
+                            for wrapper in caller.wrappers {
+                                for closure in wrapper.closures {
+                                    closure(a0)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                enum ping_Key: EnvironmentKey {
+                    static let defaultValue = _FlowUpCaller<@Sendable (Int) -> Void>()
+                }
+
+                fileprivate var ping_closures: _FlowUpCaller<@Sendable (Int) -> Void> {
+                    get {
+                        self[ping_Key.self]
+                    }
+                    set {
+                        self[ping_Key.self] = newValue
+                    }
+                }
+
+                static var ping: _FlowUpID<ping_Key, @Sendable (Int) -> Void> {
                     _FlowUpID(keyPath: \\.ping_closures)
                 }
             }

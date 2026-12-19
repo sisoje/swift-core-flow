@@ -5,8 +5,11 @@ import SwiftSyntaxMacros
 /// user-written `extension EnvironmentValues` declares an upward closure
 /// flow. The anchor's accessor becomes the consumer entry: a genuine
 /// closure calling every registered listener in order, built over the
-/// hidden storage. Peers: a key enum that is both the `EnvironmentKey` and
-/// the per-name tag keying the preference channel (hand-rolled — native
+/// hidden storage, and it keeps the declared type whole. Every generic
+/// position takes the listener type instead, the declared type without
+/// `@MainActor` (see `listenerType`). Peers: a key enum that is both the
+/// `EnvironmentKey` and the per-name tag keying the preference channel
+/// (hand-rolled — native
 /// `@Entry` refuses to expand inside another macro's expansion buffer: its
 /// container check cannot see the extension from there, verified
 /// directly), the fileprivate settable entry holding the collector's
@@ -59,7 +62,7 @@ public enum FlowUpMacro: AccessorMacro, PeerMacro {
         // The accessor role reports the error; throwing here too would
         // duplicate it.
         guard let anchor = try? validated(declaration, in: context) else { return [] }
-        let typeText = anchor.closureType.trimmedDescription
+        let typeText = anchor.listenerType.trimmedDescription
         return [
             """
             \(raw: anchor.access)enum \(raw: anchor.name)_Key: EnvironmentKey {
@@ -86,17 +89,16 @@ public enum FlowUpMacro: AccessorMacro, PeerMacro {
 
     private struct Anchor {
         let name: String
-        let closureType: TypeSyntax
+        let listenerType: TypeSyntax
         let parameterCount: Int
         let effects: String
         let access: String
     }
 
-    /// The anchor's (name, full annotated closure type, arity, effects,
-    /// access) — any other shape throws, a compile error at the attribute
-    /// stating the required shape. The function type is found under any
-    /// type attributes (`@MainActor (URL) -> Void`), which ride the full
-    /// type text verbatim into every generic position.
+    /// The anchor's (name, listener type, arity, effects, access) — any
+    /// other shape throws, a compile error at the attribute stating the
+    /// required shape. The function type is found under any type
+    /// attributes (`@MainActor (URL) -> Void`).
     private static func validated(
         _ declaration: some DeclSyntaxProtocol,
         in context: some MacroExpansionContext
@@ -140,11 +142,47 @@ public enum FlowUpMacro: AccessorMacro, PeerMacro {
                 .map { "\($0.trimmedDescription) " } ?? ""
         return Anchor(
             name: pattern.identifier.text,
-            closureType: annotation,
+            listenerType: listenerType(annotation),
             parameterCount: functionType.parameters.count,
             effects: effects,
             access: access
         )
+    }
+
+    /// The type of one listener, which every generic position takes: the
+    /// declared type without `@MainActor`, and without a `@Sendable` beside
+    /// it, which a main-actor function type already is. Any other type
+    /// rides whole.
+    ///
+    /// `onFlow` takes the listener as a generic parameter, so a closure
+    /// literal is typed as a plain function first and then converted. To a
+    /// `@MainActor` type that conversion is the warning `converting
+    /// non-Sendable function value to '@MainActor @Sendable (Int) -> ()'
+    /// may introduce data races`, at every listener that does not spell
+    /// `@MainActor` itself. A plain listener type has nothing to convert.
+    /// The closure the caller reads keeps `@MainActor`, and `onFlow` is a
+    /// `View` method, so a listener is still registered on the main actor
+    /// and called there. Only the bare name `MainActor` is seen. No other
+    /// global actor is dropped: its listeners would take the main actor
+    /// from the `body` they are written in, and that actor's closure would
+    /// call them off it.
+    private static func listenerType(_ type: TypeSyntax) -> TypeSyntax {
+        guard let attributed = type.as(AttributedTypeSyntax.self),
+              attributed.attributes.contains(where: { attributeName($0) == "MainActor" })
+        else {
+            return type
+        }
+        let kept = attributed.attributes.filter {
+            attributeName($0) != "MainActor" && attributeName($0) != "Sendable"
+        }
+        if kept.isEmpty, attributed.specifiers.isEmpty {
+            return attributed.baseType
+        }
+        return TypeSyntax(attributed.with(\.attributes, kept))
+    }
+
+    private static func attributeName(_ element: AttributeListSyntax.Element) -> String? {
+        element.as(AttributeSyntax.self)?.attributeName.as(IdentifierTypeSyntax.self)?.name.text
     }
 
     /// The function type under any type attributes; `nil` for anything

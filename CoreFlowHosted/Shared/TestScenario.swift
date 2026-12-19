@@ -11,6 +11,7 @@ enum TestScenario: Codable {
     case flowUp
     case flowUpThrows
     case flowUpHeld
+    case flowUpMainActor
     case unstructuredTask
     case shellCore
     case testState

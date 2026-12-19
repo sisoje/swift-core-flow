@@ -1250,8 +1250,13 @@ struct PromoBanner: View {
   registration order. Order across sibling branches is tree-traversal
   order — don't depend on it.
 - **Main-actor contract**: register and invoke on the main actor. For
-  per-flow compiler enforcement, isolate the declared type —
-  `@MainActor (URL) -> Void` rides verbatim through the whole pipeline.
+  per-flow compiler enforcement, isolate the declared type:
+  `@FlowUp var deeplink: @MainActor (URL) -> Void` hands a caller a
+  `@MainActor` closure, so a call from code that is not on the main actor
+  does not compile. A listener is written the same either way. A plain
+  closure, one that spells `{ @MainActor url in … }`, and a method,
+  `.onFlow(\.deeplink, router.open)`, all register with no warning: the
+  listener type is the declared type without `@MainActor`.
 - **Required shape:** a stored instance `var` with a function-type
   annotation returning `Void` — N listeners have no single combined
   result — and no initial value (the storage defaults to no listeners).

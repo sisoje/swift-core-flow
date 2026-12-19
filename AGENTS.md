@@ -547,6 +547,12 @@ The other scenarios, each one UI test unless noted:
   then none while they are out of the tree, then the two that came back.
   Run once against the code before the caller object: the log was `send,
   shown, send, shown, send`, no listener ever reached.
+- `FlowUpMainActorScenario` / `FlowUpMainActorUITests`: a flow declared
+  `@MainActor (String) -> Void`, one collector, a caller logging `send hi`
+  before calling, and a leaf whose listener is the plain closure
+  `{ heard = $0 }` over a `@TestState`. Pinned log: `send hi, heard hi`. The
+  listener of a main-actor flow is called, and it writes the view's state
+  with no annotation.
 - `UnstructuredTaskScenario` / `UnstructuredTaskUITests` (three tests): hiding
   the `Worker` cancels a task whose closure does NOT capture the view
   (`Task { [log] in … }`) — `work task, showWorker false, cancelled work,
@@ -2041,6 +2047,14 @@ rights of where they were formed. A public key makes
 `self[key.self]` writable by consumers; accepted — the accumulator
 sets its own caller again on every pass.
 
+The type in every generic position, the key's `_FlowUpCaller<…>`, the entry
+and the static's `_FlowUpID<Key, …>`, is the LISTENER type and not the
+declared one: the declared type without `@MainActor`, and without a
+`@Sendable` beside it (`listenerType` in `FlowUpMacro.swift`). The anchor
+keeps the declared type, so the closure a caller reads is still
+`@MainActor`. A type without the bare name `MainActor` among its attributes
+rides whole. See "The listener type of a main-actor flow" below.
+
 ### Semantics
 
 - Registration is identity-stable: `.on`'s modifier holds ONE
@@ -2083,9 +2097,12 @@ sets its own caller again on every pass.
   that contract, and
   the claim is REQUIRED: a `@MainActor`-typed flow makes the accessor's
   returned closure isolated, and sending the array into it is a
-  region-isolation error without Sendable (found by a compiled probe that sent the array into a `@MainActor` flow). Per-flow enforcement is free:
-  `@MainActor (URL) -> Void` rides the full type text verbatim through
-  every generic position (compiled).
+  region-isolation error without Sendable (found by a compiled probe that sent the array into a `@MainActor` flow). Per-flow enforcement is on
+  the caller's side: a flow declared `@MainActor (URL) -> Void` hands a
+  caller a `@MainActor` closure, and a call from a function that is not on
+  the main actor is `call to main actor-isolated function in a synchronous
+  nonisolated context` (consumer probe, 2026-12-20). A listener carries no
+  annotation, see the next section.
 - Required shape (thrown, family policy; peer role stays silent): stored
   instance `var`, function-type annotation (found under type attributes),
   `Void` return, no initializer, no accessors. A lexical-context check
@@ -2093,8 +2110,94 @@ sets its own caller again on every pass.
   `EnvironmentValues`; empty lexical context (top level) falls through to
   the compiler's own errors on the generated `static`.
 
+### The listener type of a main-actor flow
+
+Since 2026-12-20 a listener of a flow declared `@MainActor` is a plain
+function, `(URL) -> Void`, and the closure a caller reads stays
+`@MainActor (URL) -> Void`. Through 1.4.3 the declared type rode verbatim
+into every generic position.
+
+What that cost, measured with Swift 6.4.4 in a scratch consumer package.
+`onFlow` takes the listener as the generic `Closure`,
+so a closure literal is typed as a plain function first and then converted
+to `Closure`. To a `@MainActor` type the conversion is the warning
+
+```text
+converting non-Sendable function value to '@MainActor @Sendable (CGFloat, Double) -> ()' may introduce data races
+```
+
+at every listener written as a plain closure: with a capture list too, for
+an `async throws` flow and for one with no arguments, in a module with the
+main-actor default (`.defaultIsolation(MainActor.self)`) and in one without.
+A listener that spelled the isolation, `{ @MainActor offset, duration in … }`,
+and a method reference, `.onFlow(\.run, layers.move)`, were clean. A flow
+declared with no `@MainActor` never warned. This package's own
+`.onFlow(\.flowMain) { _ in }` in `FlowUpTests` carried the warning.
+
+A plain listener type has nothing to convert. Measured after the change,
+same toolchain:
+
+- `FlowUpTests.swift` builds with no warning. Built against the macro of
+  1.4.3, the same file has four, at the three plain closures on a main-actor
+  flow and at `{ @MainActor in try await target.save($0) }` on the flow
+  declared `@MainActor @Sendable`, and `aMainActorFlowHasAPlainListenerType`
+  fails with three issues.
+- A scratch consumer, the flows `public` in one module and the listeners in
+  another, compiles with no warning from the flows in both isolation modes:
+  a plain closure with and without a capture list, `async throws`, no
+  arguments, a flow declared `@MainActor @Sendable`, a listener that still
+  spells `@MainActor`, the method references `layers.move` and `layers.save`,
+  and a stored `@MainActor (CGFloat, TimeInterval) -> Void` value. The two
+  spellings that were clean on 1.4.3 keep compiling.
+
+Why it is safe. Measured: `onFlow` is main actor-isolated, as a method in
+an extension of `View`. Called from a `nonisolated` function it does not
+compile, `non-Sendable 'some View'-typed result can not be returned from
+main actor-isolated instance method 'onFlow' to nonisolated context`. So a
+listener is registered on the main actor. Read off the code: the one place
+a listener is called is the combined closure, which is `@MainActor` for
+such a flow, and a closure literal written in a `body` takes the main actor
+from where it is written, so it may touch the view's state. Hosted:
+`FlowUpMainActorUITests`, a plain closure that writes a `@TestState`.
+
+Only the bare name `MainActor` is dropped. Another global actor rides
+whole. Dropped, its listeners would be plain closures that take the main
+actor from the `body` they are written in, and the combined closure would
+call them from the other actor. The boxes are `@unchecked Sendable`, so
+nothing would report that race. A qualified
+`@_Concurrency.MainActor` is not seen, the package's syntax-only rule, and
+rides whole with the warning (measured, 2026-12-20).
+
+`@Sendable` beside `@MainActor` goes with it, since a main-actor function
+type is `Sendable` already. Left alone on the listener type it breaks both
+spellings, measured on a flow declared `@Sendable (Int) -> Void`: a plain
+closure that writes main-actor state gets `converting non-Sendable function
+value to '@Sendable (Int) -> ()' may introduce data races` and `main
+actor-isolated property 'count' can not be mutated from a Sendable closure`,
+and a listener that spells `@MainActor` does not compile, `converting
+function value of type '@MainActor @Sendable (Int) -> ()' to '@Sendable (Int)
+-> ()' loses global actor 'MainActor'`. A flow declared `@Sendable` alone is
+not changed and keeps those diagnostics.
+
 ### Rejected shapes and dead ends (all compiler-verified)
 
+- Actor-aware overloads of `onFlow`, in place of the listener type
+  (2026-12-20). One overload over a parameter pack, `_ closure: @escaping
+  @MainActor (repeat each Argument) -> Void`, does not compile where it
+  hands the closure to the generic registration: `cannot fully abstract a
+  value of variadic function type '@MainActor @Sendable (repeat each
+  Argument) -> ()' because different contexts will not be able to reliably
+  agree on a calling convention; try wrapping it in a struct`, the error
+  recorded under `LazyQuery`. Overloads of a fixed argument count compile,
+  resolve with no ambiguity against the generic `onFlow`, and are clean
+  (three were built: no arguments, two arguments, and one argument `async
+  throws`). They take one overload per argument count and per effect,
+  sixteen for up to three arguments, and a flow past the last one gets the
+  warning back with nothing to say why.
+- The main-actor default on the consumer's module does not remove the
+  warning (same four warnings with `.defaultIsolation(MainActor.self)` as
+  without, measured on the macro of 1.4.3). The `body` is on the main actor
+  either way. The warning is about the closure's type.
 - Anchoring in `extension View` (named per-flow funcs) is impossible: a
   generated peer *type* there fails — `type 'X' cannot be nested in
   protocol extension of 'View'` — and the environment entry cannot be
@@ -2114,19 +2217,26 @@ sets its own caller again on every pass.
 ### Verification
 
 `FlowUpExpansionTests` owns expansion snapshots (effects, zero-arg, public
-access copy, attributed type) and the five diagnostics. `FlowUpTests` owns
+access copy, a `@MainActor` type, `@Sendable` beside it, and a `@Sendable`
+type that rides whole) and the five diagnostics. `FlowUpTests` owns
 the PUBLIC surface compiled, nothing more: every flow shape's empty default
-is a no-op (`EnvironmentValues().flowX(…)`), and `.onFlow`/`.collectFlow`
+is a no-op (`EnvironmentValues().flowX(…)`), `.onFlow`/`.collectFlow`
 typecheck in a body for `(Int)`, `()`, `async throws`, `@MainActor`, and
-`public` flows. The earlier compiled behavior tests built `_FlowUpClosure`
+`public` flows, every spelling of a listener on a main-actor flow typechecks
+(`MainActorListeners`: a plain closure, one that spells `@MainActor`, a
+method, each sync and `async throws`), and the listener type of a main-actor
+flow is the plain function type, read through the generic signature `onFlow`
+has. A warning does not fail a test, so "no warning" is read off the build
+log of that file. The earlier compiled behavior tests built `_FlowUpClosure`
 boxes and wrote the internal keypath — implementation-detail tests, removed;
 behavior is hosted: `FlowUpUITests` (order, a late listener, and isolation —
 a same-shaped second flow whose `other` leaf stays silent) and
 `FlowUpThrowsUITests` (the first listener logs and throws, the second is
 never called — first-throw-aborts and, by the same evidence, sequential
-execution), and `FlowUpHeldUITests` (a closure a `.task` holds from its
+execution), `FlowUpHeldUITests` (a closure a `.task` holds from its
 first pass reaches the listeners that are there when it calls, through
-their removal and return). Measured once in a scratch hosted app on the iOS 27.2
+their removal and return), and `FlowUpMainActorUITests` (a plain closure
+hears a `@MainActor` flow and writes the view's state). Measured once in a scratch hosted app on the iOS 27.2
 simulator, not locked in `CoreFlowHosted`: a listener in a
 `NavigationStack`'s first screen is called by an emit from a screen pushed
 over it, a listener in the first `TabView` tab by an emit from the second,
@@ -2540,7 +2650,8 @@ Exact API owners:
   `UnstructuredTaskTests` owns task-macro and Shell re-expansion;
   `FlowUpExpansionTests` owns FlowUp expansion and diagnostics; `FlowUpTests`
   owns the public surface compiled (empty defaults, typechecking); behavior
-  is `FlowUpUITests`/`FlowUpThrowsUITests`/`FlowUpHeldUITests`.
+  is `FlowUpUITests`/`FlowUpThrowsUITests`/`FlowUpHeldUITests`/
+  `FlowUpMainActorUITests`.
 - `CapabilityExpansionTests` owns Capability expansion and diagnostics;
   `CapabilityTests` (compiled) owns the runtime shape: computed values
   freeze at capture, method closures stay live on a class.
@@ -2622,8 +2733,11 @@ section owns file, registration, and shared-renderer steps. Additional checks:
   and both sides before adding Sendable constraints.
 - **FlowUp:** keep the anchor in `extension EnvironmentValues` and every
   per-name reference inside the one expansion; preserve the stable-wrapper
-  registration, append-publishing, `@unchecked Sendable`, and computed
-  `defaultValue`; any change to the ID/keypath surface re-verifies metatype
+  registration, append-publishing, `@unchecked Sendable`, the stored
+  `defaultValue`, and the listener type (only `@MainActor`, with a
+  `@Sendable` beside it, leaves the generic positions; rebuild `FlowUpTests`
+  and read its log for warnings); any change to the ID/keypath surface
+  re-verifies metatype
   keypath inference and same-name static/instance resolution; hosted
   accumulator behavior is `FlowUpUITests` in `CoreFlowHosted` — rerun it.
 - **Pick:** verify all source arities, expansion labels versus positional static

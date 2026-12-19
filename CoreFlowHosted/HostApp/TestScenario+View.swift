@@ -14,6 +14,7 @@ extension TestScenario: View {
         case .flowUp: FlowUpScenario()
         case .flowUpThrows: FlowUpThrowsScenario()
         case .flowUpHeld: FlowUpHeldScenario()
+        case .flowUpMainActor: FlowUpMainActorScenario()
         case .unstructuredTask: UnstructuredTaskScenario()
         case .shellCore: ShellCoreScenario()
         case .testState: TestStateScenario()
